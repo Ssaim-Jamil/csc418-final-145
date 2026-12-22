@@ -7,9 +7,10 @@ pipeline {
     }
 
     environment {
-        IMAGE_NAME = 'shopcalc-145'
-        CONTAINER_NAME = 'shopcalc-145'
-        APP_PORT = '8145'
+    IMAGE_NAME = 'shopcalc-145'
+    CONTAINER_NAME = 'shopcalc-145'
+    APP_PORT = '8145'
+    PATH+DOCKER = 'C:\\Users\\Saim\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin'
     }
 
     stages {
