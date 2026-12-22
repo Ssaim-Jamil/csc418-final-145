@@ -10,11 +10,9 @@ pipeline {
         IMAGE_NAME = 'shopcalc-145'
         CONTAINER_NAME = 'shopcalc-145'
         APP_PORT = '8145'
-        DOCKER_EXE = 'C:\\Users\\Saim\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe'
     }
 
     stages {
-
         stage('Checkout') {
             steps {
                 checkout scm
@@ -23,7 +21,7 @@ pipeline {
 
         stage('Build and Test') {
             steps {
-                bat 'mvn -B clean test'
+                sh 'mvn -B clean test'
             }
             post {
                 always {
@@ -35,8 +33,7 @@ pipeline {
 
         stage('Package JAR') {
             steps {
-                bat 'mvn -B package -DskipTests'
-
+                sh 'mvn -B package -DskipTests'
                 archiveArtifacts artifacts: 'target/shopcalc.jar',
                                  fingerprint: true
             }
@@ -44,7 +41,7 @@ pipeline {
 
         stage('Build Docker Image') {
             steps {
-                bat '"%DOCKER_EXE%" build -t %IMAGE_NAME%:%BUILD_NUMBER% .'
+                sh 'docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} .'
             }
         }
 
@@ -59,17 +56,40 @@ pipeline {
 
         stage('Deploy') {
             steps {
-                bat '''
-                "%DOCKER_EXE%" rm -f %CONTAINER_NAME% 2>NUL
-                "%DOCKER_EXE%" run -d --name %CONTAINER_NAME% -p %APP_PORT%:8080 -e REG_NO=SP23-BSE-145-C %IMAGE_NAME%:%BUILD_NUMBER%
+                sh '''
+                    docker rm -f ${CONTAINER_NAME} 2>/dev/null || true
+
+                    docker run -d \
+                      --restart unless-stopped \
+                      --name ${CONTAINER_NAME} \
+                      -p ${APP_PORT}:8080 \
+                      -e REG_NO=SP23-BSE-145-C \
+                      ${IMAGE_NAME}:${BUILD_NUMBER}
                 '''
             }
         }
 
         stage('Smoke Tests') {
             steps {
-                bat '''
-                powershell -NoProfile -Command "$r1=Invoke-RestMethod 'http://localhost:8145/score?x=5'; if ($r1 -ne 17) { throw 'Expected score 17 for x=5' }; $r2=Invoke-RestMethod 'http://localhost:8145/score?x=10'; if ($r2 -ne 32) { throw 'Expected score 32 for x=10' }"
+                sh '''
+                    set -e
+
+                    for i in $(seq 1 15); do
+                        if curl -fsS http://localhost:${APP_PORT}/health; then
+                            break
+                        fi
+                        sleep 2
+                    done
+
+                    r1=$(curl -fsS "http://localhost:${APP_PORT}/score?x=5")
+                    echo "Score for x=5: $r1"
+                    test "$r1" = "17"
+
+                    r2=$(curl -fsS "http://localhost:${APP_PORT}/score?x=10")
+                    echo "Score for x=10: $r2"
+                    test "$r2" = "32"
+
+                    echo "Both smoke tests passed."
                 '''
             }
         }
@@ -79,13 +99,11 @@ pipeline {
         success {
             echo 'SUCCESS: ShopCalc deployment and smoke tests completed.'
         }
-
         failure {
             echo 'FAILURE: ShopCalc pipeline failed. Check the stage logs.'
         }
-
         always {
-            bat '"%DOCKER_EXE%" image prune -f'
+            sh 'docker image prune -f || true'
         }
     }
 }
