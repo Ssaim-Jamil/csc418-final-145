@@ -1,0 +1,149 @@
+
+---
+- name: Configure ShopCalc Monitoring
+  hosts: localhost
+  connection: local
+  become: true
+
+  vars:
+    scrape_interval: "15s"
+    prometheus_port: 9090
+
+  tasks:
+    - name: Create monitoring users
+      ansible.builtin.user:
+        name: "{{ item }}"
+        system: true
+        shell: /sbin/nologin
+        create_home: false
+      loop:
+        - prometheus
+        - node_exporter
+
+    - name: Create Prometheus directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: prometheus
+        group: prometheus
+        mode: "0755"
+      loop:
+        - /opt/prometheus
+        - /var/lib/prometheus
+        - /etc/prometheus
+
+    - name: Create temporary validation directory
+      ansible.builtin.file:
+        path: /tmp/shopcalc-prometheus-check
+        state: directory
+        mode: "0755"
+
+    - name: Set temporary alert rules path
+      ansible.builtin.set_fact:
+        alert_rules_path: /tmp/shopcalc-prometheus-check/alerts.yml
+
+    - name: Generate temporary alert rules
+      ansible.builtin.template:
+        src: templates/alerts.yml.j2
+        dest: /tmp/shopcalc-prometheus-check/alerts.yml
+        mode: "0644"
+
+    - name: Generate temporary Prometheus configuration
+      ansible.builtin.template:
+        src: templates/prometheus.yml.j2
+        dest: /tmp/shopcalc-prometheus-check/prometheus.yml
+        mode: "0644"
+
+    - name: Validate Prometheus alert rules
+      ansible.builtin.command:
+        cmd: /usr/local/bin/promtool check rules /tmp/shopcalc-prometheus-check/alerts.yml
+      changed_when: false
+
+    - name: Validate Prometheus configuration
+      ansible.builtin.command:
+        cmd: /usr/local/bin/promtool check config /tmp/shopcalc-prometheus-check/prometheus.yml
+      changed_when: false
+
+    - name: Set final alert rules path
+      ansible.builtin.set_fact:
+        alert_rules_path: /etc/prometheus/alerts.yml
+
+    - name: Install Prometheus alert rules
+      ansible.builtin.template:
+        src: templates/alerts.yml.j2
+        dest: /etc/prometheus/alerts.yml
+        owner: prometheus
+        group: prometheus
+        mode: "0644"
+      notify: Restart Prometheus
+
+    - name: Install Prometheus configuration
+      ansible.builtin.template:
+        src: templates/prometheus.yml.j2
+        dest: /etc/prometheus/prometheus.yml
+        owner: prometheus
+        group: prometheus
+        mode: "0644"
+      notify: Restart Prometheus
+
+    - name: Create Node Exporter service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/node_exporter.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Prometheus Node Exporter
+          After=network.target
+
+          [Service]
+          User=node_exporter
+          Group=node_exporter
+          ExecStart=/usr/local/bin/node_exporter
+          Restart=always
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Reload systemd
+
+    - name: Create Prometheus service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/prometheus.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Prometheus Monitoring
+          After=network.target
+
+          [Service]
+          User=prometheus
+          Group=prometheus
+          ExecStart=/usr/local/bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/var/lib/prometheus --web.listen-address=0.0.0.0:9090
+          Restart=always
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Reload systemd
+
+    - name: Enable and start Node Exporter
+      ansible.builtin.systemd:
+        name: node_exporter
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Enable and start Prometheus
+      ansible.builtin.systemd:
+        name: prometheus
+        enabled: true
+        state: started
+        daemon_reload: true
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Restart Prometheus
+      ansible.builtin.systemd:
+        name: prometheus
+        state: restarted

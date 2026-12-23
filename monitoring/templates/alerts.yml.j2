@@ -1,0 +1,19 @@
+
+groups:
+  - name: shopcalc_alerts
+    rules:
+      - alert: AppDown
+        expr: up{job="shopcalc"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ShopCalc application is down"
+
+      - alert: HighCPU
+        expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 65
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU usage is above 65 percent"
