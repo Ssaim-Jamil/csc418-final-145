@@ -11,7 +11,7 @@ class CalculatorTest {
 
     @Test
     void testScoreWithPositiveInput() {
-        assertEquals(17, calculator.score(5));
+        assertEquals(99, calculator.score(5));
     }
 
     @Test
