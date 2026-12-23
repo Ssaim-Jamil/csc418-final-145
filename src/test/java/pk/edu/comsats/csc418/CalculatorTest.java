@@ -6,11 +6,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CalculatorTest {
 
+    
     private final Calculator calculator = new Calculator();
 
     @Test
     void testScoreWithPositiveInput() {
-        assertEquals(17, calculator.score(5));
+        assertEquals(99, calculator.score(5));
     }
 
     @Test
